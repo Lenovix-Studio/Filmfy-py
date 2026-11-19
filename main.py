@@ -39,6 +39,7 @@ app.add_middleware(
 class ExtractRequest(BaseModel):
     code: Optional[str] = None
     trailer_url: Optional[str] = None
+    headless: Optional[bool] = None
 
 
 class ExtractResponse(BaseModel):
@@ -61,13 +62,14 @@ class ExtractResponse(BaseModel):
     trailer_url: str = ""
 
 
-def create_driver():
+def create_driver(headless: Optional[bool] = None):
     options = uc.ChromeOptions()
     options.add_argument("--disable-gpu")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--window-size=1920,1080")
-    headless = os.getenv("CHROME_HEADLESS", "false").lower() == "true"
+    if headless is None:
+        headless = os.getenv("CHROME_HEADLESS", "false").lower() == "true"
     if headless:
         options.add_argument("--headless=new")
     driver = uc.Chrome(options=options)
@@ -81,7 +83,7 @@ def create_trailer_driver():
     return webdriver.Chrome(service=service, options=options)
 
 
-def scrape_javlibrary(query_code: str, max_retries: int = 2) -> ExtractResponse:
+def scrape_javlibrary(query_code: str, max_retries: int = 2, headless: Optional[bool] = None) -> ExtractResponse:
     cleaned = query_code.strip()
     if cleaned.startswith("http://") or cleaned.startswith("https://"):
         target_url = cleaned
@@ -97,7 +99,7 @@ def scrape_javlibrary(query_code: str, max_retries: int = 2) -> ExtractResponse:
         attempt += 1
         driver = None
         try:
-            driver = create_driver()
+            driver = create_driver(headless=headless)
             driver.get(target_url)
 
             time.sleep(random.uniform(5, 7))
@@ -441,7 +443,7 @@ def process_extract(request: ExtractRequest) -> ExtractResponse:
     trailer_clean = request.trailer_url.strip() if request.trailer_url else ""
 
     if code_clean:
-        res = scrape_javlibrary(code_clean)
+        res = scrape_javlibrary(code_clean, headless=request.headless)
     elif trailer_clean:
         guessed_code = trailer_clean.strip("/").split("/")[-1].upper()
         res.code = guessed_code
