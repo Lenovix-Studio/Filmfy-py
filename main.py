@@ -1,5 +1,6 @@
 import os
 import random
+import re
 import time
 from urllib.parse import quote
 from dotenv import load_dotenv
@@ -62,6 +63,23 @@ class ExtractResponse(BaseModel):
     trailer_url: str = ""
 
 
+def _get_chrome_major_version(chrome_path: str) -> int:
+    version_result = subprocess.run(
+        [chrome_path, "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    version_output = f"{version_result.stdout} {version_result.stderr}"
+    version_match = re.search(r"\b(\d+)\.\d+\.\d+\.\d+\b", version_output)
+    if not version_match:
+        raise RuntimeError(
+            f"Unable to determine Chrome's major version from: {version_output.strip()}"
+        )
+    return int(version_match.group(1))
+
+
 def create_driver(headless: Optional[bool] = None):
     options = uc.ChromeOptions()
     options.add_argument("--disable-gpu")
@@ -72,7 +90,15 @@ def create_driver(headless: Optional[bool] = None):
         headless = os.getenv("CHROME_HEADLESS", "false").lower() == "true"
     if headless:
         options.add_argument("--headless=new")
-    driver = uc.Chrome(options=options)
+    chrome_path = uc.find_chrome_executable()
+    if not chrome_path:
+        raise RuntimeError("Chrome executable was not found")
+
+    driver = uc.Chrome(
+        options=options,
+        browser_executable_path=chrome_path,
+        version_main=_get_chrome_major_version(chrome_path),
+    )
     return driver
 
 
